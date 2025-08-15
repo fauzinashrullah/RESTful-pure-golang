@@ -1,6 +1,8 @@
 package main
 
 import (
+	"RESTful/internal/db"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -18,7 +20,7 @@ type User struct {
 	Email    string `json:"email"`
 }
 
-var db *sql.DB
+var queries *db.Queries
 
 // Helper untuk kirim JSON response
 func respondJSON(w http.ResponseWriter, status int, payload any) {
@@ -36,42 +38,28 @@ func usersHandler(w http.ResponseWriter, r *http.Request) {
 	case "":
 		switch r.Method {
 		case http.MethodGet:
-			rows, err := db.Query("SELECT id, username, email FROM users")
+			users, err := queries.ListUsers(context.Background())
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			defer rows.Close()
-
-			var users []User
-			for rows.Next() {
-				var u User
-				if err := rows.Scan(&u.ID, &u.Username, &u.Email); err != nil {
-					http.Error(w, err.Error(), http.StatusInternalServerError)
-					return
-				}
-				users = append(users, u)
-			}
 			respondJSON(w, http.StatusOK, users)
-			return
 		case http.MethodPost:
-			var newUser User
+			var newUser db.CreateUserParams
 			if err := json.NewDecoder(r.Body).Decode(&newUser); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
 
-			err := db.QueryRow(
-				"INSERT INTO users (username, email) VALUES ($1, $2) RETURNING id",
-				newUser.Username, newUser.Email,
-			).Scan(&newUser.ID)
+			user, err := queries.CreateUser(context.Background(), newUser)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
 
-			respondJSON(w, http.StatusCreated, newUser)
-			return
+			respondJSON(w, http.StatusCreated, user)
+		default:
+			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		}
 	default:
 		id, err := strconv.Atoi(path)
@@ -82,57 +70,51 @@ func usersHandler(w http.ResponseWriter, r *http.Request) {
 
 		switch r.Method {
 		case http.MethodGet:
-			var u User
-			err := db.QueryRow("SELECT id, username, email FROM users WHERE id=$1", id).Scan(&u.ID, &u.Username, &u.Email)
-			if err == sql.ErrNoRows {
-				http.NotFound(w, r)
-				return
-			} else if err != nil {
+			user, err := queries.GetUser(context.Background(), int32(id))
+			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			respondJSON(w, http.StatusOK, u)
-			return
+			respondJSON(w, http.StatusOK, user)
 		case http.MethodPut:
-			var updated User
+			var updated db.UpdateUserParams
 			if err := json.NewDecoder(r.Body).Decode(&updated); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-
-			_, err := db.Exec("UPDATE users SET username=$1, email=$2 WHERE id=$3", updated.Username, updated.Email, id)
+			updated.ID = int32(id)
+			err := queries.UpdateUser(context.Background(), updated)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
 
-			updated.ID = id
 			respondJSON(w, http.StatusOK, updated)
-			return
 		case http.MethodDelete:
-			_, err := db.Exec("DELETE FROM users WHERE id=$1", id)
+			err := queries.DeleteUser(context.Background(), int32(id))
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
-			return
+		default:
+			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		}
 
 	}
 
-	http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 }
 
 func main() {
 	var err error
-	connStr := "postgres://postgres:password@localhost:5432/purego?sslmode=disable"
-	db, err = sql.Open("postgres", connStr)
+	connStr := "postgres://postgres@localhost:5432/purego?sslmode=disable"
+	conn, err := sql.Open("postgres", connStr)
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer conn.Close()
 
-	defer db.Close()
+	queries = db.New(conn)
 
 	http.HandleFunc("/users", usersHandler)
 	http.HandleFunc("/users/", usersHandler)
