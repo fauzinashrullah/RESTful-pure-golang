@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
+	"github.com/joho/godotenv"
 	_ "github.com/lib/pq"
 )
 
@@ -41,6 +43,7 @@ func usersHandler(w http.ResponseWriter, r *http.Request) {
 			users, err := s.GetAll()
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
+				log.Println("error getAll")
 				return
 			}
 			respondJSON(w, http.StatusOK, users)
@@ -106,7 +109,20 @@ func usersHandler(w http.ResponseWriter, r *http.Request) {
 
 func main() {
 	var err error
-	connStr := "postgres://postgres@localhost:5432/purego?sslmode=disable"
+	if err := godotenv.Load(); err != nil {
+		log.Println("No .env file found")
+	}
+	host := os.Getenv("DB_HOST")
+	port := os.Getenv("DB_PORT")
+	user := os.Getenv("DB_USER")
+	pass := os.Getenv("DB_PASS")
+	name := os.Getenv("DB_NAME")
+	log.Println(host, port)
+	connStr := fmt.Sprintf(
+		"host=%s port=%s user=%s password=%s dbname=%s sslmode=disable",
+		host, port, user, pass, name,
+	)
+	log.Println(connStr)
 	conn, err := sql.Open("postgres", connStr)
 	if err != nil {
 		log.Fatal(err)

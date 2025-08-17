@@ -3,6 +3,7 @@ package service
 import (
 	"RESTful/internal/db"
 	"context"
+	"log"
 )
 
 type UserService interface {
@@ -23,6 +24,7 @@ func NewUserService(queries *db.Queries) UserService {
 
 func (s *userService) GetAll() ([]db.User, error) {
 	users, err := s.queries.ListUsers(context.Background())
+	log.Println(users, err, s.queries)
 	return users, err
 }
 
