@@ -2,7 +2,7 @@ package main
 
 import (
 	"RESTful/internal/db"
-	"context"
+	"RESTful/service"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -20,7 +20,7 @@ type User struct {
 	Email    string `json:"email"`
 }
 
-var queries *db.Queries
+var s service.UserService
 
 // Helper untuk kirim JSON response
 func respondJSON(w http.ResponseWriter, status int, payload any) {
@@ -38,7 +38,7 @@ func usersHandler(w http.ResponseWriter, r *http.Request) {
 	case "":
 		switch r.Method {
 		case http.MethodGet:
-			users, err := queries.ListUsers(context.Background())
+			users, err := s.GetAll()
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
@@ -51,7 +51,7 @@ func usersHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			user, err := queries.CreateUser(context.Background(), newUser)
+			user, err := s.Register(newUser)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
@@ -70,7 +70,7 @@ func usersHandler(w http.ResponseWriter, r *http.Request) {
 
 		switch r.Method {
 		case http.MethodGet:
-			user, err := queries.GetUser(context.Background(), int32(id))
+			user, err := s.GetUserDetail(int32(id))
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
@@ -82,8 +82,7 @@ func usersHandler(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			updated.ID = int32(id)
-			err := queries.UpdateUser(context.Background(), updated)
+			err := s.UpdateUser(updated, int32(id))
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
@@ -91,7 +90,7 @@ func usersHandler(w http.ResponseWriter, r *http.Request) {
 
 			respondJSON(w, http.StatusOK, updated)
 		case http.MethodDelete:
-			err := queries.DeleteUser(context.Background(), int32(id))
+			err := s.DeleteUser(int32(id))
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
@@ -114,7 +113,8 @@ func main() {
 	}
 	defer conn.Close()
 
-	queries = db.New(conn)
+	queries := db.New(conn)
+	s = service.NewUserService(queries)
 
 	http.HandleFunc("/users", usersHandler)
 	http.HandleFunc("/users/", usersHandler)
